@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Débit urinaire — simulation</title>
+<meta name="claude:search" content="Simulateur de feuille de surveillance horaire de la diurèse dans le style d'un flowsheet de soins intensifs : les heures sont à l'horizontale, avec deux lignes, le volume urinaire saisi chaque heure et la moyenne glissante sur 6 heures en mL/kg/h, en rouge sous 0,5. Grille de 24 heures. Au premier passage sous le seuil (H6), une alerte ouvre la procédure de prélèvement de l'étude, puis de nouvelles alertes à H12 et H24 si la moyenne reste sous le seuil, une seule séquence par patient. Données fictives.">
+<style>
+:root{color-scheme:light;--bg:#f3f1ea;--grid:#fff;--ink:#111;--mut:#555;--line:#c9c6bb;--hd:#e4e1d6;--grp:#f6d9e3;--tab:#d9e6f5;--red:#d40000;--blue:#1c3f9c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Tahoma,Verdana,"Segoe UI",sans-serif;overflow-x:clip}
+html,:root[data-theme],:root[data-theme=dark]{color-scheme:light!important}
+button,input{font:inherit;color:#111!important;-webkit-text-fill-color:#111}
+input{background-color:#fff}
+input.bad{border-color:var(--red)!important;background:#ffe3e3!important}
+.fs td.pend{color:#999;font-size:12px;font-weight:normal}
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 12px;background:var(--tab);border-bottom:1px solid var(--line)}
+.bar b{font-size:16px}
+.bar label{display:flex;gap:6px;align-items:center;font-size:13px}
+.bar input{width:72px;height:36px;padding:0 6px;border:1px solid var(--line);background:#fff;font-size:16px}
+.bar .sp{flex:1}
+.bar button{height:40px;padding:0 14px;border:1px solid #8a8778;background:linear-gradient(#fff,#e4e1d6);cursor:pointer;font-weight:600}
+.bar small{color:var(--mut);font-size:12px;width:100%}
+</style>
+<div class="bar">
+<b>Surveillances — Diurèse</b>
+<label>Poids (kg) <input id="w" inputmode="decimal" value="72"></label>
+<span id="wmsg" style="color:var(--red);font-size:13px;font-weight:bold"></span>
+<span class="sp"></span>
+<button id="prev" type="button" aria-label="Défiler vers la gauche">◀◀</button>
+<button id="next" type="button" aria-label="Défiler vers la droite">▶▶</button>
+<button id="add" type="button">+ 6 h</button>
+<button id="demo" type="button">Données simulées</button>
+<button id="clr" type="button">Effacer</button>
+<small>Simulation d'apprentissage · données fictives, aucun patient réel</small>
+</div>
+
+<style>
+.fs{background:var(--grid);border-bottom:1px solid var(--line)}
+.fs table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:max-content}
+.fs th,.fs td{border:1px solid var(--line);padding:0;text-align:center;height:30px;width:58px;min-width:58px;max-width:58px}
+.fs thead th{background:var(--hd);font-weight:normal;font-size:12px;line-height:1.15;height:38px}
+.fs thead th small{display:block;font-size:11px;font-weight:bold}
+.fs thead th.day{border-left:2px solid #777}
+.fs td.day{border-left:2px solid #777}
+.fs thead th.t0{background:#d40000;color:#fff}
+.fs thead th.treq{background:#d40000;color:#fff}
+.fs thead th.tpend{background:#fff;box-shadow:inset 0 0 0 2px #d40000;color:#d40000}
+.fs thead th.tnone{background:#cfe9cb;color:#1d5e14}
+.fs .lbl{position:sticky;left:0;z-index:1;background:var(--hd);text-align:start;padding:0 10px;width:220px;min-width:220px;white-space:nowrap;max-width:none;font-weight:bold}
+.fs .unit{position:sticky;right:0;z-index:1;background:var(--hd);width:74px;min-width:74px;max-width:none;font-size:12px;color:var(--mut)}
+.fs tr.grp td{background:var(--grp);text-align:start;padding:0 10px;font-weight:bold;height:26px}
+.fs td input{width:100%;height:30px;border:0;background:transparent;text-align:center;font-size:16px;font-weight:bold;color:var(--ink);-moz-appearance:textfield}
+.fs td input::-webkit-inner-spin-button{display:none}
+.fs td input:focus{background:#fffbd6}
+.fs td.m{font-weight:bold;font-size:14px}
+.fs td.low{color:var(--red)}
+.fs td.mk{background:#fff1f1}
+.lg{padding:8px 12px;font-size:13px;color:var(--mut);margin:0}
+.lg b.r{color:var(--red)}
+</style>
+<div class="fs scroll" id="wrap"><table id="tbl"></table></div>
+<p class="lg">Moyenne 6 h = somme des 6 dernières heures ÷ 6 ÷ poids. <b>Noir</b> si ≥ 0,5 mL/kg/h, <b class="r">rouge</b> si &lt; 0,5. Elle apparaît dès que les 6 dernières heures sont saisies. Chaque volume est validé avec Entrée, Tab ou en cliquant ailleurs. Première alerte = H6 (6 h de moyenne sous le seuil). H12 = 6 h plus tard, H24 = 18 h plus tard : nouveau prélèvement si la moyenne 6 h reste sous le seuil. Après H24, plus aucune alerte (une seule séquence par patient). Le bouton « + 6 h » ajoute des heures pour continuer la saisie.</p>
+
+<style>
+.ban{display:none;margin:4px 12px 12px;border:1px solid var(--red);background:#fff}
+.ban.on{display:block}
+.ban div{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid #f0c9c9}
+.ban div:first-child{border-top:0}
+.ban span{flex:1;font-weight:bold}
+.ban .req{background:#ffe3e3;color:#7a0000}
+.ban .pend{color:#555}
+.ban .none{background:#e6f4e3;color:#1d5e14}
+.ban button,.dlg button{height:40px;padding:0 14px;border:1px solid #8a8778;background:linear-gradient(#fff,#e4e1d6);cursor:pointer;font-weight:600}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-start;justify-content:center;padding:16px;overflow:auto;z-index:10}
+.ov.on{display:flex}
+.dlg{background:#fff;max-width:560px;width:100%;border:2px solid var(--red);box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.dlg h2{margin:0;padding:12px 16px;background:var(--red);color:#fff;font-size:17px}
+.dlg .bd{padding:14px 16px;display:grid;gap:10px}
+.dlg .st{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.dlg .st input{width:22px;height:22px;flex:none;margin-top:1px}
+.dlg .w{background:#fde8c8;border-color:#e7b56a}
+.dlg .s{background:#e8f0fb;border-color:#a9c1e6}
+.dlg .q{background:#fff6cf;border:1px solid #e3cf6a;border-radius:8px;padding:10px 12px;text-align:center}
+.dlg .q div{display:flex;gap:10px;justify-content:center;margin-top:8px}
+.dlg .q button.sel{background:#333;color:#fff!important;-webkit-text-fill-color:#fff}
+.dlg .res{border-radius:8px;padding:10px 12px;display:none}
+.dlg .res.on{display:block}
+.dlg .no{background:#fde0e0;border:1px solid #e79a9a}
+.dlg .ok{background:#e2f3df;border:1px solid #9fd096}
+.dlg .ft{padding:0 16px 14px;display:flex;justify-content:flex-end}
+.arrow{text-align:center;color:var(--mut);line-height:1}
+</style>
+<div class="ban" id="ban"></div>
+
+<div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+<div class="dlg">
+<h2 id="dlgT">⚠ Alerte oligurie</h2>
+<div class="bd">
+<p id="dlgMsg" style="margin:0"></p>
+<label class="st w"><input type="checkbox" id="c1"><span><b>Vérifier le poids du patient</b> et/ou le corriger dans Metavision</span></label>
+<div class="arrow">▼</div>
+<label class="st s"><input type="checkbox" id="c2"><span>Prélever l'urine dans une monovette (≤ 8,5 ml) + faire une bandelette urinaire</span></label>
+<div class="arrow">▼</div>
+<div class="q">Bandelette : &gt; 2 croix de leucocytes et/ou nitrites positifs ?
+<div><button type="button" id="qy">Oui</button><button type="button" id="qn">Non</button></div></div>
+<div class="res no" id="rYes"><b>Jeter l'échantillon</b> (non inclus dans l'étude)</div>
+<div class="res ok" id="rNo"><b>Coller l'étiquette du patient sur le tube</b><br>+ noter la date et l'heure du prélèvement<br>+ déposer le tube dans la boîte dédiée du frigo sale (+2 à +8 °C)</div>
+</div>
+<div class="ft"><button type="button" id="closeP">Fermer</button></div>
+</div>
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i),KS=[6,12,24],O={6:0,12:6,24:18},NUM={6:'1er',12:'2e',24:'3e'};
+const fresh=()=>({h0:new Date().getHours(),vols:Array(24).fill(null),alertAt:null,shown:{},p:{}});
+let st=fresh(),openK=null;
+const num=v=>{const x=parseFloat(String(v).replace(',','.'));return isFinite(x)?x:null};
+const W=()=>{const w=num($('w').value);return w!=null&&w>=20&&w<=300?w:null};
+const T=()=>0.5;
+const H0=()=>st.h0??0;
+const hr=i=>(H0()+i)%24,hh=i=>String(hr(i)).padStart(2,'0')+':00';
+const fx=x=>x.toFixed(2).replace('.',',');
+
+function mean(i){
+  const w=W();if(i<5||!w||i>=st.vols.length)return null;
+  const win=st.vols.slice(i-5,i+1);
+  return win.every(x=>x!=null)?win.reduce((a,b)=>a+b,0)/6/w:null;
+}
+function status(k){ // pour H12/H24
+  if(st.alertAt==null)return null;
+  const m=mean(st.alertAt+O[k]);
+  return m==null?{s:'pend'}:{s:m<T()?'req':'none',m};
+}
+function size(){const n=Math.max(24,st.alertAt!=null?st.alertAt+19:0);while(st.vols.length<n)st.vols.push(null)}
+
+function build(){
+  size();
+  const n=st.vols.length,cols=[...Array(n).keys()];
+  const tag={};if(st.alertAt!=null)KS.forEach(k=>tag[st.alertAt+O[k]]=k);
+  const head=cols.map(i=>{
+    const k=tag[i],day=i>0&&hr(i)===0?' day':'';
+    let cls='',lab='';
+    if(k!=null){lab=`<small>H${k}</small>`;cls=k===6?'t0':'t'+status(k).s}
+    return `<th scope="col" class="${cls}${day}">${hh(i)}${lab}</th>`}).join('');
+  const vol=cols.map(i=>`<td class="${i>0&&hr(i)===0?'day':''}"><input id="v${i}" inputmode="decimal" aria-label="Volume urinaire ${hh(i)}" value="${st.vols[i]??''}"></td>`).join('');
+  const moy=cols.map(i=>`<td class="m${i>0&&hr(i)===0?' day':''}"></td>`).join('');
+  $('tbl').innerHTML=`<thead><tr><th class="lbl" scope="col">Intervention</th>${head}<th class="unit" scope="col">Units</th></tr></thead><tbody>
+<tr class="grp"><td class="lbl">Diurèse</td><td colspan="${n}" style="max-width:none"></td><td class="unit"></td></tr>
+<tr><th class="lbl" scope="row">Volume urinaire</th>${vol}<td class="unit">mL</td></tr>
+<tr><th class="lbl" scope="row">Moyenne 6 h / 0,5 mL/kg/h</th>${moy}<td class="unit">mL/kg/h</td></tr></tbody>`;
+  paint();
+}
+
+function paint(){
+  const row=$('tbl').tBodies[0].rows[2],thr=T(),w=W();
+  $('w').classList.toggle('bad',!w);$('wmsg').textContent=w?'':'Poids invalide (20–300 kg)';
+  const mk=new Set(st.alertAt!=null?KS.map(k=>st.alertAt+O[k]):[]);
+  for(let i=0;i<st.vols.length;i++){
+    const c=row.cells[i+1],m=mean(i);
+    c.textContent=m==null?'':fx(m);
+    c.classList.toggle('low',m!=null&&m<thr);c.classList.toggle('mk',mk.has(i));
+  }
+  banner();
+}
+
+// pop=true : valeur validée → on peut déclencher des alertes
+function update(pop){
+  const thr=T();
+  if(st.alertAt!=null){const m=mean(st.alertAt);if(m==null||m>=thr){st.alertAt=null;st.shown={};st.p={}}}
+  let toOpen=null;
+  if(pop){
+    if(st.alertAt==null){for(let i=0;i<st.vols.length;i++){const m=mean(i);if(m!=null&&m<thr){st.alertAt=i;st.shown={6:1};toOpen=6;break}}}
+    if(st.alertAt!=null)for(const k of [12,24]){size();const s=status(k);if(s.s==='req'&&!st.shown[k]){st.shown[k]=1;if(toOpen==null)toOpen=k}}
+  }
+  build();
+  if(toOpen!=null)openP(toOpen);
+}
+
+function banner(){
+  const b=$('ban');if(st.alertAt==null){b.classList.remove('on');b.innerHTML='';return}
+  const a=st.alertAt,m0=mean(a);
+  let h=`<div class="req"><span>H6 — ${hh(a)} : inclusion (6 h &lt; seuil), moyenne 6 h ${fx(m0)} mL/kg/h → 1er prélèvement</span><button type="button" data-k="6">Procédure</button></div>`;
+  for(const k of [12,24]){
+    const j=a+O[k],s=status(k),t=`H${k} — ${hh(j)}${H0()+j>=24?' (J2)':''} : `;
+    if(s.s==='pend')h+=`<div class="pend"><span>${t}en attente des volumes</span></div>`;
+    else if(s.s==='req')h+=`<div class="req"><span>${t}moyenne ${fx(s.m)} toujours &lt; seuil → ${NUM[k]} prélèvement</span><button type="button" data-k="${k}">Procédure</button></div>`;
+    else h+=`<div class="none"><span>${t}moyenne ${fx(s.m)} ≥ seuil → pas de prélèvement</span></div>`;
+  }
+  b.innerHTML=h;b.classList.add('on');
+}
+
+function setQ(a){const p=st.p[openK]||(st.p[openK]={});p.q=a;$('qy').classList.toggle('sel',a==='y');$('qn').classList.toggle('sel',a==='n');$('rYes').classList.toggle('on',a==='y');$('rNo').classList.toggle('on',a==='n')}
+function openP(k){
+  openK=k;const i=st.alertAt+O[k],m=mean(i),p=st.p[k]||(st.p[k]={});
+  $('dlgT').textContent=k===6?'⚠ Alerte oligurie — inclusion (H6)':`⚠ H${k} — oligurie persistante`;
+  $('dlgMsg').textContent=k===6
+    ?`Première moyenne 6 h inférieure au seuil à ${hh(i)} (${fx(m)} mL/kg/h). ${NUM[6]} prélèvement de l'étude :`
+    :`À ${hh(i)} (H${k}), la moyenne 6 h est toujours inférieure au seuil (${fx(m)} mL/kg/h). ${NUM[k]} prélèvement de l'étude :`;
+  $('c1').checked=!!p.c1;$('c2').checked=!!p.c2;setQ(p.q);$('ov').classList.add('on');$('closeP').focus();
+}
+const closeP=()=>$('ov').classList.remove('on');
+$('ban').addEventListener('click',e=>{const k=e.target.dataset?.k;if(k!=null)openP(+k)});
+$('closeP').addEventListener('click',closeP);
+$('ov').addEventListener('click',e=>{if(e.target.id==='ov')closeP()});
+addEventListener('keydown',e=>{if(e.key==='Escape')closeP()});
+$('c1').addEventListener('change',e=>st.p[openK].c1=e.target.checked);
+$('c2').addEventListener('change',e=>st.p[openK].c2=e.target.checked);
+$('qy').addEventListener('click',()=>setQ('y'));
+$('qn').addEventListener('click',()=>setQ('n'));
+
+const vid=e=>{const m=e.target.id&&e.target.id.match(/^v(\d+)$/);return m?+m[1]:null};
+$('tbl').addEventListener('change',e=>{const i=vid(e);if(i==null)return;st.vols[i]=num(e.target.value);update(true);const n=$('v'+(i+1));if(n&&document.activeElement===document.body&&!$('ov').classList.contains('on'))n.focus()});
+$('tbl').addEventListener('keydown',e=>{const i=vid(e);if(i==null||e.key!=='Enter')return;e.preventDefault();
+  st.vols[i]=num(e.target.value);update(true);if(!$('ov').classList.contains('on')){const n=$('v'+(i+1));n&&n.focus()}});
+$('w').addEventListener('input',()=>update(false));$('w').addEventListener('change',()=>update(true));
+$('add').addEventListener('click',()=>{for(let k=0;k<6;k++)st.vols.push(null);build();const wr=$('wrap');wr.scrollLeft=wr.scrollWidth});
+$('prev').addEventListener('click',()=>$('wrap').scrollBy({left:-58*6}));
+$('next').addEventListener('click',()=>$('wrap').scrollBy({left:58*6}));
+$('demo').addEventListener('click',()=>{
+  st=fresh();const w=W()||72;
+  const b=[1.2,1.1,1,1,.9,.8,.6,.45,.35,.3,.3,.25,.3,.35,.3,.3,.25,.3,.35,.3,.3,.3,.35,.3,.4,.6,.8,1,1.1,1,1.2,1.1,1,1.1,1.2,1,1.1,1];
+  st.vols=b.map(x=>Math.max(0,Math.round(x*w+(Math.random()-.5)*6)));update(true)});
+$('clr').addEventListener('click',()=>{st=fresh();closeP();update(false);$('wrap').scrollLeft=0});
+
+const hot=window.claude?.hot;
+hot?.snapshot(()=>({s4:st,w:$('w').value}));
+const start=d=>{if(d&&d.s4&&Array.isArray(d.s4.vols)){st=d.s4;if(d.w)$('w').value=d.w}build()};
+hot?.ready?hot.ready(start):start(hot?.data??{});
+}
+</script>
+</body>
+</html>
